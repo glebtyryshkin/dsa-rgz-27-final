@@ -149,6 +149,14 @@ def test_revision_resubmission_and_start_guard():
     ]
 
 
+def test_start_checks_rejects_zero_turnover_with_account():
+    item = create(claimed_monthly_turnover="0.00", payout_account="DEMO-27")["id"]
+    advance(item, "submit", "seller", "moderation")
+    is_error(call(item, "start_checks", "moderator"), 422, "condition_failed")
+    assert state(item) == "moderation"
+    assert [event["action"] for event in history(item)] == ["create", "submit"]
+
+
 @pytest.mark.parametrize(("security", "finance", "first"),
                          list(product(("passed", "failed"), ("passed", "failed"), ("security", "finance"))))
 def test_parallel_join_in_both_orders(security, finance, first):
