@@ -46,7 +46,7 @@ def expire(record, fields):
 
 
 def start_checks(record, fields):
-    require(record.claimed_monthly_turnover >= 0 and bool(record.payout_account),
+    require(record.claimed_monthly_turnover > 0 and bool(record.payout_account),
             "Для проверок нужны ненулевой оборот и счёт для выплат.")
     return move("checks")(record, fields)
 
