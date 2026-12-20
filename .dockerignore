@@ -1,0 +1,12 @@
+**
+!Dockerfile
+!requirements.txt
+!app/
+!app/**
+!scripts/
+!scripts/**
+**/__pycache__
+**/*.py[cod]
+**/.env*
+**/*.pem
+**/*.key

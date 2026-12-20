@@ -1,0 +1,520 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="Def_Onboard27" targetNamespace="urn:nsu:marketplace:onboarding:27" exporter="Onboarding project" exporterVersion="1.0">
+  <bpmn:message id="M_Create" name="Создание заявки"/>
+  <bpmn:message id="M_Form" name="Подача и редактирование анкеты"/>
+  <bpmn:message id="M_Cancel" name="Отзыв заявки"/>
+  <bpmn:message id="M_Submit" name="Подтверждённая подача анкеты"/>
+  <bpmn:process id="P_Org" name="Подключение продавца маркетплейса" isExecutable="false">
+    <bpmn:laneSet id="Lanes_A">
+      <bpmn:lane id="LaneSys" name="Система">
+        <bpmn:flowNodeRef>Create</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Register</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Out</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Expired</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Refused</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Fork</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Join</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>ChecksResult</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Approved</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Denied</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="LaneMod" name="Модератор">
+        <bpmn:flowNodeRef>Review</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>CancelBoundary</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Cancelled</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="LaneSec" name="Служба безопасности">
+        <bpmn:flowNodeRef>Security</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="LaneFin" name="Финансовый отдел">
+        <bpmn:flowNodeRef>Finance</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="Create" name="Создание заявки">
+      <bpmn:outgoing>F_A_1</bpmn:outgoing>
+      <bpmn:messageEventDefinition messageRef="M_Create"/>
+    </bpmn:startEvent>
+    <bpmn:serviceTask id="Register" name="Зарегистрировать черновик">
+      <bpmn:documentation>POST создаёт draft и строку истории с actor_role=seller. Это автоматический эффект команды продавца, не второй вызов API.</bpmn:documentation>
+      <bpmn:incoming>F_A_1</bpmn:incoming>
+      <bpmn:outgoing>F_A_2</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:subProcess id="Review" name="Провести модерацию заявки">
+      <bpmn:documentation>Включает черновик draft, его доработку и moderation. Пока подпроцесс активен, продавец может отменить заявку. Детали на листе 02.</bpmn:documentation>
+      <bpmn:incoming>F_A_2</bpmn:incoming>
+      <bpmn:outgoing>F_A_4</bpmn:outgoing>
+      <bpmn:laneSet id="Lanes_B">
+        <bpmn:lane id="SubSys" name="Система">
+          <bpmn:flowNodeRef>LocalStart</bpmn:flowNodeRef>
+          <bpmn:flowNodeRef>InitialSubmit</bpmn:flowNodeRef>
+          <bpmn:flowNodeRef>MergeSubmits</bpmn:flowNodeRef>
+          <bpmn:flowNodeRef>WaitRevision</bpmn:flowNodeRef>
+          <bpmn:flowNodeRef>ExpiryTimer</bpmn:flowNodeRef>
+          <bpmn:flowNodeRef>LocalExpiry</bpmn:flowNodeRef>
+        </bpmn:lane>
+        <bpmn:lane id="SubMod" name="Модератор">
+          <bpmn:flowNodeRef>Moderate</bpmn:flowNodeRef>
+          <bpmn:flowNodeRef>Choice</bpmn:flowNodeRef>
+          <bpmn:flowNodeRef>LocalChecks</bpmn:flowNodeRef>
+          <bpmn:flowNodeRef>LocalReject</bpmn:flowNodeRef>
+        </bpmn:lane>
+      </bpmn:laneSet>
+      <bpmn:startEvent id="LocalStart" name="Черновик создан">
+        <bpmn:outgoing>F_B_1</bpmn:outgoing>
+      </bpmn:startEvent>
+      <bpmn:receiveTask id="InitialSubmit" name="Дождаться подачи заявки" messageRef="M_Submit">
+        <bpmn:documentation>submit от seller; допуск: documents_confirmed=true. update_details от seller разрешён в draft и не меняет статус.</bpmn:documentation>
+        <bpmn:incoming>F_B_1</bpmn:incoming>
+        <bpmn:outgoing>F_B_2</bpmn:outgoing>
+      </bpmn:receiveTask>
+      <bpmn:exclusiveGateway id="MergeSubmits" gatewayDirection="Converging">
+        <bpmn:incoming>F_B_2</bpmn:incoming>
+        <bpmn:incoming>F_B_8</bpmn:incoming>
+        <bpmn:outgoing>F_B_3</bpmn:outgoing>
+      </bpmn:exclusiveGateway>
+      <bpmn:userTask id="Moderate" name="Рассмотреть заявку">
+        <bpmn:documentation>Модератор выбирает одно из трёх действий. Для start_checks оборот должен быть положительным и счёт указан. Отказ валидации оставляет статус moderation. request_revision возвращает тот же черновик (draft, revision_pending=true) и сбрасывает documents_confirmed=false.</bpmn:documentation>
+        <bpmn:incoming>F_B_3</bpmn:incoming>
+        <bpmn:outgoing>F_B_4</bpmn:outgoing>
+      </bpmn:userTask>
+      <bpmn:exclusiveGateway id="Choice" name="Решение" gatewayDirection="Diverging">
+        <bpmn:incoming>F_B_4</bpmn:incoming>
+        <bpmn:outgoing>F_B_5</bpmn:outgoing>
+        <bpmn:outgoing>F_B_6</bpmn:outgoing>
+        <bpmn:outgoing>F_B_7</bpmn:outgoing>
+      </bpmn:exclusiveGateway>
+      <bpmn:receiveTask id="WaitRevision" name="Дождаться повторной подачи" messageRef="M_Submit">
+        <bpmn:documentation>До подтверждения повторной подачи продавец может изменить поля отдельной командой update_details. Изменения не перезапускают таймер.</bpmn:documentation>
+        <bpmn:incoming>F_B_5</bpmn:incoming>
+        <bpmn:outgoing>F_B_8</bpmn:outgoing>
+      </bpmn:receiveTask>
+      <bpmn:boundaryEvent id="ExpiryTimer" name="48 часов" attachedToRef="WaitRevision" cancelActivity="true">
+        <bpmn:outgoing>F_B_9</bpmn:outgoing>
+        <bpmn:timerEventDefinition>
+          <bpmn:timeDuration xsi:type="bpmn:tFormalExpression">PT48H</bpmn:timeDuration>
+        </bpmn:timerEventDefinition>
+      </bpmn:boundaryEvent>
+      <bpmn:endEvent id="LocalExpiry" name="Срок истёк">
+        <bpmn:incoming>F_B_9</bpmn:incoming>
+      </bpmn:endEvent>
+      <bpmn:endEvent id="LocalChecks" name="Передана на проверки">
+        <bpmn:incoming>F_B_6</bpmn:incoming>
+      </bpmn:endEvent>
+      <bpmn:endEvent id="LocalReject" name="Отклонена">
+        <bpmn:incoming>F_B_7</bpmn:incoming>
+      </bpmn:endEvent>
+      <bpmn:sequenceFlow id="F_B_1" sourceRef="LocalStart" targetRef="InitialSubmit"/>
+      <bpmn:sequenceFlow id="F_B_2" sourceRef="InitialSubmit" targetRef="MergeSubmits"/>
+      <bpmn:sequenceFlow id="F_B_3" sourceRef="MergeSubmits" targetRef="Moderate"/>
+      <bpmn:sequenceFlow id="F_B_4" sourceRef="Moderate" targetRef="Choice"/>
+      <bpmn:sequenceFlow id="F_B_5" sourceRef="Choice" targetRef="WaitRevision" name="Доработка">
+        <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">action = 'request_revision'</bpmn:conditionExpression>
+      </bpmn:sequenceFlow>
+      <bpmn:sequenceFlow id="F_B_6" sourceRef="Choice" targetRef="LocalChecks" name="Начать проверки¹">
+        <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">action = 'start_checks'</bpmn:conditionExpression>
+      </bpmn:sequenceFlow>
+      <bpmn:sequenceFlow id="F_B_7" sourceRef="Choice" targetRef="LocalReject" name="Отклонить">
+        <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">action = 'reject'</bpmn:conditionExpression>
+      </bpmn:sequenceFlow>
+      <bpmn:sequenceFlow id="F_B_8" sourceRef="WaitRevision" targetRef="MergeSubmits" name="Повторная подача: документы подтверждены"/>
+      <bpmn:sequenceFlow id="F_B_9" sourceRef="ExpiryTimer" targetRef="LocalExpiry" name="Истёк срок"/>
+    </bpmn:subProcess>
+    <bpmn:boundaryEvent id="CancelBoundary" attachedToRef="Review" cancelActivity="true">
+      <bpmn:outgoing>F_A_3</bpmn:outgoing>
+      <bpmn:messageEventDefinition messageRef="M_Cancel"/>
+    </bpmn:boundaryEvent>
+    <bpmn:endEvent id="Cancelled" name="Отменена">
+      <bpmn:incoming>F_A_3</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:exclusiveGateway id="Out" name="Итог модерации" gatewayDirection="Diverging">
+      <bpmn:incoming>F_A_4</bpmn:incoming>
+      <bpmn:outgoing>F_A_5</bpmn:outgoing>
+      <bpmn:outgoing>F_A_6</bpmn:outgoing>
+      <bpmn:outgoing>F_A_7</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="Expired" name="Срок истёк">
+      <bpmn:incoming>F_A_5</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:endEvent id="Refused" name="Отказ модератора">
+      <bpmn:incoming>F_A_6</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:parallelGateway id="Fork" gatewayDirection="Diverging">
+      <bpmn:incoming>F_A_7</bpmn:incoming>
+      <bpmn:outgoing>F_A_8</bpmn:outgoing>
+      <bpmn:outgoing>F_A_9</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:userTask id="Security" name="Проверить безопасность">
+      <bpmn:incoming>F_A_8</bpmn:incoming>
+      <bpmn:outgoing>F_A_10</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="Finance" name="Проверить реквизиты">
+      <bpmn:incoming>F_A_9</bpmn:incoming>
+      <bpmn:outgoing>F_A_11</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:parallelGateway id="Join" gatewayDirection="Converging">
+      <bpmn:incoming>F_A_10</bpmn:incoming>
+      <bpmn:incoming>F_A_11</bpmn:incoming>
+      <bpmn:outgoing>F_A_12</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:exclusiveGateway id="ChecksResult" name="Оба результата" gatewayDirection="Diverging">
+      <bpmn:incoming>F_A_12</bpmn:incoming>
+      <bpmn:outgoing>F_A_13</bpmn:outgoing>
+      <bpmn:outgoing>F_A_14</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="Approved" name="Одобрена">
+      <bpmn:incoming>F_A_13</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:endEvent id="Denied" name="Отказ по проверкам">
+      <bpmn:incoming>F_A_14</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="F_A_1" sourceRef="Create" targetRef="Register"/>
+    <bpmn:sequenceFlow id="F_A_2" sourceRef="Register" targetRef="Review"/>
+    <bpmn:sequenceFlow id="F_A_3" sourceRef="CancelBoundary" targetRef="Cancelled"/>
+    <bpmn:sequenceFlow id="F_A_4" sourceRef="Review" targetRef="Out"/>
+    <bpmn:sequenceFlow id="F_A_5" sourceRef="Out" targetRef="Expired" name="Просрочка">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">disposition = 'expired'</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F_A_6" sourceRef="Out" targetRef="Refused" name="Отказ">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">disposition = 'rejected'</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F_A_7" sourceRef="Out" targetRef="Fork" name="К проверкам">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">disposition = 'checks'</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F_A_8" sourceRef="Fork" targetRef="Security"/>
+    <bpmn:sequenceFlow id="F_A_9" sourceRef="Fork" targetRef="Finance"/>
+    <bpmn:sequenceFlow id="F_A_10" sourceRef="Security" targetRef="Join"/>
+    <bpmn:sequenceFlow id="F_A_11" sourceRef="Finance" targetRef="Join"/>
+    <bpmn:sequenceFlow id="F_A_12" sourceRef="Join" targetRef="ChecksResult"/>
+    <bpmn:sequenceFlow id="F_A_13" sourceRef="ChecksResult" targetRef="Approved" name="Оба passed">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">security_result = 'passed' and finance_result = 'passed'</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="F_A_14" sourceRef="ChecksResult" targetRef="Denied" name="Есть failed">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">security_result = 'failed' or finance_result = 'failed'</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+  </bpmn:process>
+  <bpmn:collaboration id="C_Onboard">
+    <bpmn:participant id="ExternalSeller" name="Продавец"/>
+    <bpmn:participant id="Marketplace" name="Маркетплейс" processRef="P_Org"/>
+    <bpmn:messageFlow id="Msg_A_15" sourceRef="ExternalSeller" targetRef="Create"/>
+    <bpmn:messageFlow id="Msg_A_16" sourceRef="ExternalSeller" targetRef="Review" name="Подача, правки"/>
+    <bpmn:messageFlow id="Msg_A_17" sourceRef="ExternalSeller" targetRef="CancelBoundary" name="Отзыв"/>
+  </bpmn:collaboration>
+  <bpmndi:BPMNDiagram id="Diagram_A" name="Подключение продавца маркетплейса">
+    <bpmndi:BPMNPlane id="Plane_A" bpmnElement="C_Onboard">
+      <bpmndi:BPMNShape id="Sh_A_ExternalSeller" bpmnElement="ExternalSeller" isHorizontal="true">
+        <dc:Bounds x="48" y="126" width="1477" height="48"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_Marketplace" bpmnElement="Marketplace" isHorizontal="true">
+        <dc:Bounds x="48" y="205" width="1477" height="646"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_LaneSys" bpmnElement="LaneSys" isHorizontal="true">
+        <dc:Bounds x="88" y="205" width="1437" height="230"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_LaneMod" bpmnElement="LaneMod" isHorizontal="true">
+        <dc:Bounds x="88" y="435" width="1437" height="143"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_LaneSec" bpmnElement="LaneSec" isHorizontal="true">
+        <dc:Bounds x="88" y="578" width="1437" height="135"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_LaneFin" bpmnElement="LaneFin" isHorizontal="true">
+        <dc:Bounds x="88" y="713" width="1437" height="138"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_Create" bpmnElement="Create">
+        <dc:Bounds x="217.5" y="284.5" width="35" height="35"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="208" y="328" width="77" height="38"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_Register" bpmnElement="Register">
+        <dc:Bounds x="299" y="269" width="154" height="66"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_Review" bpmnElement="Review" isExpanded="false">
+        <dc:Bounds x="423" y="468" width="204" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_CancelBoundary" bpmnElement="CancelBoundary">
+        <dc:Bounds x="406.5" y="471.5" width="33" height="33"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_Cancelled" bpmnElement="Cancelled">
+        <dc:Bounds x="275.5" y="527.5" width="33" height="33"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="252" y="500" width="80" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_Out" bpmnElement="Out" isMarkerVisible="true">
+        <dc:Bounds x="680.0" y="280.0" width="46" height="46"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="698" y="364" width="123" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_Expired" bpmnElement="Expired">
+        <dc:Bounds x="687.5" y="219.5" width="31" height="31"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="737" y="226" width="84" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_Refused" bpmnElement="Refused">
+        <dc:Bounds x="589.5" y="350.5" width="31" height="31"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="542" y="392" width="138" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_Fork" bpmnElement="Fork">
+        <dc:Bounds x="812.0" y="280.0" width="46" height="46"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_Security" bpmnElement="Security">
+        <dc:Bounds x="935" y="604" width="186" height="69"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_Finance" bpmnElement="Finance">
+        <dc:Bounds x="935" y="744" width="186" height="69"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_Join" bpmnElement="Join">
+        <dc:Bounds x="1160.0" y="385.0" width="42" height="42"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_ChecksResult" bpmnElement="ChecksResult" isMarkerVisible="true">
+        <dc:Bounds x="1253.0" y="280.0" width="46" height="46"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1208" y="246" width="120" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_Approved" bpmnElement="Approved">
+        <dc:Bounds x="1422.5" y="248.5" width="33" height="33"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1400" y="220" width="79" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_A_Denied" bpmnElement="Denied">
+        <dc:Bounds x="1422.5" y="354.5" width="33" height="33"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1415" y="392" width="84" height="38"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Ed_F_A_1" bpmnElement="F_A_1">
+        <di:waypoint x="252.5" y="302"/>
+        <di:waypoint x="299" y="302"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_A_2" bpmnElement="F_A_2">
+        <di:waypoint x="453" y="302"/>
+        <di:waypoint x="519" y="302"/>
+        <di:waypoint x="519" y="468"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_A_3" bpmnElement="F_A_3">
+        <di:waypoint x="411" y="500"/>
+        <di:waypoint x="391" y="519"/>
+        <di:waypoint x="391" y="544"/>
+        <di:waypoint x="308.5" y="544"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_A_4" bpmnElement="F_A_4">
+        <di:waypoint x="627" y="503"/>
+        <di:waypoint x="703" y="503"/>
+        <di:waypoint x="703" y="326"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_A_5" bpmnElement="F_A_5">
+        <di:waypoint x="703" y="280"/>
+        <di:waypoint x="703" y="250.5"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="720" y="262" width="84" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_A_6" bpmnElement="F_A_6">
+        <di:waypoint x="680" y="303"/>
+        <di:waypoint x="605" y="303"/>
+        <di:waypoint x="605" y="350.5"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="605" y="278" width="49" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_A_7" bpmnElement="F_A_7">
+        <di:waypoint x="726" y="303"/>
+        <di:waypoint x="812" y="303"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="721" y="312" width="96" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_A_8" bpmnElement="F_A_8">
+        <di:waypoint x="858" y="303"/>
+        <di:waypoint x="889" y="303"/>
+        <di:waypoint x="889" y="638.5"/>
+        <di:waypoint x="935" y="638.5"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_A_9" bpmnElement="F_A_9">
+        <di:waypoint x="835" y="326"/>
+        <di:waypoint x="835" y="778.5"/>
+        <di:waypoint x="935" y="778.5"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_A_10" bpmnElement="F_A_10">
+        <di:waypoint x="1121" y="638.5"/>
+        <di:waypoint x="1143" y="638.5"/>
+        <di:waypoint x="1143" y="406"/>
+        <di:waypoint x="1160" y="406"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_A_11" bpmnElement="F_A_11">
+        <di:waypoint x="1121" y="778.5"/>
+        <di:waypoint x="1181" y="778.5"/>
+        <di:waypoint x="1181" y="427"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_A_12" bpmnElement="F_A_12">
+        <di:waypoint x="1202" y="406"/>
+        <di:waypoint x="1276" y="406"/>
+        <di:waypoint x="1276" y="326"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_A_13" bpmnElement="F_A_13">
+        <di:waypoint x="1299" y="303"/>
+        <di:waypoint x="1362" y="303"/>
+        <di:waypoint x="1362" y="265"/>
+        <di:waypoint x="1422.5" y="265"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1327" y="238" width="89" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_A_14" bpmnElement="F_A_14">
+        <di:waypoint x="1287.5" y="314.5"/>
+        <di:waypoint x="1298" y="325"/>
+        <di:waypoint x="1333" y="325"/>
+        <di:waypoint x="1333" y="371"/>
+        <di:waypoint x="1422.5" y="371"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1310" y="378" width="81" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_Msg_A_15" bpmnElement="Msg_A_15">
+        <di:waypoint x="235" y="174"/>
+        <di:waypoint x="235" y="284.5"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_Msg_A_16" bpmnElement="Msg_A_16">
+        <di:waypoint x="560" y="174"/>
+        <di:waypoint x="560" y="468"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="562" y="430" width="117" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_Msg_A_17" bpmnElement="Msg_A_17">
+        <di:waypoint x="209" y="174"/>
+        <di:waypoint x="209" y="427"/>
+        <di:waypoint x="382" y="427"/>
+        <di:waypoint x="382" y="488"/>
+        <di:waypoint x="406.5" y="488"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="302" y="404" width="52" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+  <bpmndi:BPMNDiagram id="Diagram_B" name="Модерация и повторная подача">
+    <bpmndi:BPMNPlane id="Plane_B" bpmnElement="Review">
+      <bpmndi:BPMNShape id="Sh_B_SubSys" bpmnElement="SubSys" isHorizontal="true">
+        <dc:Bounds x="48" y="138" width="1477" height="294"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_B_SubMod" bpmnElement="SubMod" isHorizontal="true">
+        <dc:Bounds x="48" y="432" width="1477" height="224"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_B_LocalStart" bpmnElement="LocalStart">
+        <dc:Bounds x="199.5" y="253.5" width="33" height="33"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="182" y="296" width="75" height="38"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_B_InitialSubmit" bpmnElement="InitialSubmit">
+        <dc:Bounds x="270" y="236" width="190" height="69"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_B_MergeSubmits" bpmnElement="MergeSubmits" isMarkerVisible="true">
+        <dc:Bounds x="528.5" y="248.5" width="43" height="43"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_B_Moderate" bpmnElement="Moderate">
+        <dc:Bounds x="578" y="493" width="206" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_B_Choice" bpmnElement="Choice" isMarkerVisible="true">
+        <dc:Bounds x="864.5" y="505.5" width="45" height="45"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="783" y="562" width="72" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_B_WaitRevision" bpmnElement="WaitRevision">
+        <dc:Bounds x="967" y="231" width="211" height="74"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_B_ExpiryTimer" bpmnElement="ExpiryTimer">
+        <dc:Bounds x="1101.5" y="288.5" width="35" height="35"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1022" y="328" width="70" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_B_LocalExpiry" bpmnElement="LocalExpiry">
+        <dc:Bounds x="1323.5" y="344.5" width="33" height="33"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1298" y="384" width="84" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_B_LocalChecks" bpmnElement="LocalChecks">
+        <dc:Bounds x="1323.5" y="467.5" width="33" height="33"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1252" y="444" width="169" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Sh_B_LocalReject" bpmnElement="LocalReject">
+        <dc:Bounds x="1323.5" y="591.5" width="33" height="33"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1296" y="626" width="84" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Ed_F_B_1" bpmnElement="F_B_1">
+        <di:waypoint x="232.5" y="270"/>
+        <di:waypoint x="270" y="270"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_B_2" bpmnElement="F_B_2">
+        <di:waypoint x="460" y="270"/>
+        <di:waypoint x="528.5" y="270"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_B_3" bpmnElement="F_B_3">
+        <di:waypoint x="550" y="291.5"/>
+        <di:waypoint x="550" y="528"/>
+        <di:waypoint x="578" y="528"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_B_4" bpmnElement="F_B_4">
+        <di:waypoint x="784" y="528"/>
+        <di:waypoint x="864.5" y="528"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_B_5" bpmnElement="F_B_5">
+        <di:waypoint x="887" y="505.5"/>
+        <di:waypoint x="887" y="268"/>
+        <di:waypoint x="967" y="268"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="902" y="384" width="82" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_B_6" bpmnElement="F_B_6">
+        <di:waypoint x="909.5" y="528"/>
+        <di:waypoint x="1005" y="528"/>
+        <di:waypoint x="1005" y="484"/>
+        <di:waypoint x="1323.5" y="484"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1073" y="456" width="133" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_B_7" bpmnElement="F_B_7">
+        <di:waypoint x="887" y="550.5"/>
+        <di:waypoint x="887" y="608"/>
+        <di:waypoint x="1323.5" y="608"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1078" y="580" width="82" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_B_8" bpmnElement="F_B_8">
+        <di:waypoint x="1178" y="268"/>
+        <di:waypoint x="1206" y="268"/>
+        <di:waypoint x="1206" y="185"/>
+        <di:waypoint x="550" y="185"/>
+        <di:waypoint x="550" y="248.5"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="688" y="160" width="332" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Ed_F_B_9" bpmnElement="F_B_9">
+        <di:waypoint x="1119" y="323.5"/>
+        <di:waypoint x="1119" y="361"/>
+        <di:waypoint x="1323.5" y="361"/>
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1178" y="336" width="84" height="19"/>
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

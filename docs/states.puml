@@ -1,0 +1,36 @@
+@startuml
+hide empty description
+skinparam shadowing false
+left to right direction
+state "Черновик\ndraft" as draft
+state "На модерации\nmoderation" as moderation
+state "На проверках\nchecks" as checks
+state "Одобрена\napproved" as approved
+state "Отклонена\nrejected" as rejected
+state "Закрыта по сроку\nexpired" as expired
+state "Отменена\ncancelled" as cancelled
+[*] --> draft : create [данные верны]
+draft --> draft : update_details [U]
+draft --> moderation : submit [D]
+draft --> cancelled : cancel
+draft --> expired : expire [E]
+moderation --> draft : request_revision
+moderation --> checks : start_checks [F]
+moderation --> rejected : reject
+moderation --> cancelled : cancel
+checks --> checks : record_security [W]
+checks --> approved : record_security [P]
+checks --> rejected : record_security [N]
+checks --> checks : record_finance [W]
+checks --> approved : record_finance [P]
+checks --> rejected : record_finance [N]
+legend bottom left
+D: Документы подтверждены.
+F: Оборот больше нуля, счёт указан.
+U: Продавец меняет разрешённые поля.
+W: Ни один отдел ещё не записал результат.
+P: Первый ответ этого отдела; оба результата — passed.
+N: Первый ответ этого отдела; оба результата есть, хотя бы один — failed.
+E: Черновик возвращён на доработку; команду expire выполняет система (срок 48 ч).
+endlegend
+@enduml
